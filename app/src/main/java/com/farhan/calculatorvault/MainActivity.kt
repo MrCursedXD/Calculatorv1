@@ -1,395 +1,64 @@
 package com.farhan.calculatorvault
 
-import android.app.Activity
-import android.app.AlertDialog
+import android.app.*
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
+import java.io.*
 import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.CipherOutputStream
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
+import javax.crypto.*
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.CipherInputStream
 
-class MainActivity : Activity() {
-    private val purple = Color.rgb(112, 82, 210)
-    private val dark = Color.rgb(25, 23, 34)
-    private lateinit var root: LinearLayout
-    private lateinit var display: TextView
-    private var expression = ""
-    private var firstValue: Double? = null
-    private var pendingOp: String? = null
-    private var freshInput = true
-    private val prefs by lazy { getSharedPreferences("vault_index", MODE_PRIVATE) }
-    private val vaultDir by lazy { File(filesDir, "vault").apply { mkdirs() } }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        showCalculator()
-    }
-
-    private fun baseLayout(): LinearLayout {
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(20, 18, 20, 18)
-            setBackgroundColor(Color.rgb(248, 247, 251))
-        }
-    }
-
-    private fun showCalculator() {
-        root = baseLayout()
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val title = TextView(this).apply {
-            text = "Calculator"
-            textSize = 21f
-            setTextColor(dark)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }
-        top.addView(title, LinearLayout.LayoutParams(0, 56, 1f))
-        val menu = Button(this).apply {
-            text = "⋮"
-            textSize = 24f
-            setTextColor(dark)
-            setBackgroundColor(Color.TRANSPARENT)
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Options")
-                    .setItems(arrayOf("Open Private Vault", "About storage & privacy")) { _, which ->
-                        if (which == 0) askPin() else showPrivacyInfo()
-                    }.show()
-            }
-        }
-        top.addView(menu)
-        root.addView(top)
-
-        display = TextView(this).apply {
-            text = "0"
-            textSize = 44f
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            setTextColor(dark)
-            setPadding(8, 20, 8, 20)
-        }
-        root.addView(display, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        val rows = listOf(
-            listOf("AC", "⌫", "%", "÷"),
-            listOf("7", "8", "9", "×"),
-            listOf("4", "5", "6", "−"),
-            listOf("1", "2", "3", "+"),
-            listOf("±", "0", ".", "=")
-        )
-        rows.forEach { row ->
-            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.forEach { label ->
-                val button = Button(this).apply {
-                    text = label
-                    textSize = 20f
-                    isAllCaps = false
-                    setTextColor(if (label in listOf("÷", "×", "−", "+", "=")) Color.WHITE else dark)
-                    setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                        if (label in listOf("÷", "×", "−", "+", "=")) purple else Color.WHITE
-                    ))
-                    setOnClickListener { onCalculatorKey(label) }
-                }
-                line.addView(button, LinearLayout.LayoutParams(0, 66, 1f).apply {
-                    setMargins(4, 4, 4, 4)
-                })
-            }
-            root.addView(line)
-        }
-        setContentView(root)
-    }
-
-    private fun onCalculatorKey(key: String) {
-        when (key) {
-            "AC" -> { expression = ""; firstValue = null; pendingOp = null; display.text = "0"; freshInput = true }
-            "⌫" -> { expression = expression.dropLast(1); display.text = expression.ifBlank { "0" } }
-            "±" -> {
-                val n = display.text.toString().toDoubleOrNull() ?: 0.0
-                display.text = format(-n); expression = display.text.toString()
-            }
-            "%" -> {
-                val n = display.text.toString().toDoubleOrNull() ?: 0.0
-                display.text = format(n / 100.0); expression = display.text.toString()
-            }
-            "+", "−", "×", "÷" -> {
-                firstValue = display.text.toString().toDoubleOrNull()
-                pendingOp = key
-                expression = ""
-                freshInput = true
-            }
-            "=" -> calculate()
-            else -> {
-                if (freshInput) { expression = ""; freshInput = false }
-                if (key != "." || !expression.contains(".")) expression += key
-                display.text = expression.ifBlank { "0" }
-            }
-        }
-    }
-
-    private fun calculate() {
-        val a = firstValue ?: return
-        val b = display.text.toString().toDoubleOrNull() ?: return
-        val result = when (pendingOp) {
-            "+" -> a + b
-            "−" -> a - b
-            "×" -> a * b
-            "÷" -> if (b == 0.0) { Toast.makeText(this, "Cannot divide by zero", Toast.LENGTH_SHORT).show(); return } else a / b
-            else -> b
-        }
-        display.text = format(result)
-        expression = display.text.toString()
-        firstValue = null
-        pendingOp = null
-        freshInput = true
-    }
-
-    private fun format(value: Double): String =
-        if (value.isFinite() && value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
-
-    private fun askPin() {
-        val input = EditText(this).apply {
-            hint = "Enter demo PIN"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Private Vault")
-            .setMessage("Enter your PIN to continue.")
-            .setView(input)
-            .setPositiveButton("Unlock") { _, _ ->
-                if (input.text.toString() == "0000") showVault()
-                else Toast.makeText(this, "Incorrect PIN", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun showVault() {
-        root = baseLayout()
-        val heading = TextView(this).apply {
-            text = "Private Vault"
-            textSize = 24f
-            setTextColor(dark)
-            setTypeface(null, android.graphics.Typeface.BOLD)
-        }
-        root.addView(heading)
-        val subtitle = TextView(this).apply {
-            text = "Stored on this device only"
-            textSize = 14f
-            setTextColor(Color.DKGRAY)
-            setPadding(0, 4, 0, 16)
-        }
-        root.addView(subtitle)
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val addFile = Button(this).apply {
-            text = "Import file"
-            setOnClickListener {
-                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                }
-                startActivityForResult(intent, 41)
-            }
-        }
-        val addNote = Button(this).apply {
-            text = "New note"
-            setOnClickListener { createNote() }
-        }
-        actions.addView(addFile, LinearLayout.LayoutParams(0, -2, 1f))
-        actions.addView(addNote, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(actions)
-
-        val items = readIndex()
-        if (items.length() == 0) {
-            root.addView(TextView(this).apply {
-                text = "Your vault is empty. Import a file or create a note."
-                textSize = 16f
-                setTextColor(Color.DKGRAY)
-                setPadding(0, 28, 0, 0)
-            })
-        } else {
-            for (i in 0 until items.length()) {
-                val item = items.getJSONObject(i)
-                val id = item.getString("id")
-                val name = item.optString("name", "Vault item")
-                val kind = item.optString("kind", "file")
-                val entry = Button(this).apply {
-                    text = (if (kind == "note") "▤  " else "▣  ") + name
-                    isAllCaps = false
-                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    setOnClickListener { showItemOptions(id, name, kind) }
-                }
-                root.addView(entry, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 6, 0, 6) })
-            }
-        }
-        val back = Button(this).apply {
-            text = "Back to calculator"
-            setOnClickListener { showCalculator() }
-        }
-        root.addView(back)
-        setContentView(root)
-    }
-
-    private fun createNote() {
-        val editor = EditText(this).apply {
-            hint = "Write a note..."
-            minLines = 5
-            gravity = Gravity.TOP
-        }
-        AlertDialog.Builder(this)
-            .setTitle("New encrypted note")
-            .setView(editor)
-            .setPositiveButton("Save") { _, _ ->
-                val note = editor.text.toString()
-                if (note.isNotBlank()) {
-                    val id = java.util.UUID.randomUUID().toString()
-                    encryptBytes(note.toByteArray(Charsets.UTF_8), File(vaultDir, "$id.bin"))
-                    val item = JSONObject().put("id", id).put("name", "Note " + (readIndex().length() + 1)).put("kind", "note")
-                    addIndexItem(item)
-                    showVault()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    @Deprecated("Use Activity Result APIs in a future update")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 41 && resultCode == RESULT_OK) data?.data?.let { importFile(it) }
-    }
-
-    private fun importFile(uri: Uri) {
-        try {
-            val id = java.util.UUID.randomUUID().toString()
-            val target = File(vaultDir, "$id.bin")
-            val input = contentResolver.openInputStream(uri) ?: throw IllegalStateException("Cannot read selected file")
-            input.use { source ->
-                val cipher = newEncryptCipher()
-                FileOutputStream(target).use { output ->
-                    output.write(cipher.iv)
-                    CipherOutputStream(output, cipher).use { encrypted -> source.copyTo(encrypted) }
-                }
-            }
-            val displayName = queryDisplayName(uri) ?: "Imported file"
-            addIndexItem(JSONObject().put("id", id).put("name", displayName).put("kind", "file"))
-            Toast.makeText(this, "File encrypted and saved", Toast.LENGTH_SHORT).show()
-            showVault()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun queryDisplayName(uri: Uri): String? {
-        val cursor = contentResolver.query(uri, null, null, null, null) ?: return null
-        cursor.use {
-            val index = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-            return if (it.moveToFirst() && index >= 0) it.getString(index) else null
-        }
-    }
-
-    private fun showItemOptions(id: String, name: String, kind: String) {
-        val options = if (kind == "note") arrayOf("View note", "Delete") else arrayOf("File info", "Delete")
-        AlertDialog.Builder(this).setTitle(name).setItems(options) { _, which ->
-            if (which == 1) deleteItem(id)
-            else if (kind == "note") viewNote(id, name) else {
-                AlertDialog.Builder(this).setTitle(name)
-                    .setMessage("This file is encrypted in app-private storage. File preview/export is not included in this starter build.")
-                    .setPositiveButton("OK", null).show()
-            }
-        }.show()
-    }
-
-    private fun viewNote(id: String, name: String) {
-        try {
-            val bytes = decryptFile(File(vaultDir, "$id.bin"))
-            AlertDialog.Builder(this).setTitle(name)
-                .setMessage(String(bytes, Charsets.UTF_8))
-                .setPositiveButton("Close", null).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Could not decrypt note", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun deleteItem(id: String) {
-        File(vaultDir, "$id.bin").delete()
-        val old = readIndex()
-        val updated = JSONArray()
-        for (i in 0 until old.length()) {
-            val item = old.getJSONObject(i)
-            if (item.optString("id") != id) updated.put(item)
-        }
-        prefs.edit().putString("items", updated.toString()).apply()
-        showVault()
-    }
-
-    private fun readIndex(): JSONArray = try {
-        JSONArray(prefs.getString("items", "[]"))
-    } catch (_: Exception) { JSONArray() }
-
-    private fun addIndexItem(item: JSONObject) {
-        val list = readIndex()
-        list.put(item)
-        prefs.edit().putString("items", list.toString()).apply()
-    }
-
-    private fun getVaultKey(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val existing = store.getKey("calculator_vault_aes", null) as? SecretKey
-        if (existing != null) return existing
-        val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
-        val spec = android.security.keystore.KeyGenParameterSpec.Builder(
-            "calculator_vault_aes",
-            android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT
-        ).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
-        generator.init(spec)
-        return generator.generateKey()
-    }
-
-    private fun newEncryptCipher(): Cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-        init(Cipher.ENCRYPT_MODE, getVaultKey())
-    }
-
-    private fun encryptBytes(bytes: ByteArray, target: File) {
-        val cipher = newEncryptCipher()
-        FileOutputStream(target).use { output ->
-            output.write(cipher.iv)
-            CipherOutputStream(output, cipher).use { it.write(bytes) }
-        }
-    }
-
-    private fun decryptFile(file: File): ByteArray {
-        val all = file.readBytes()
-        val iv = all.copyOfRange(0, 12)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getVaultKey(), GCMParameterSpec(128, iv))
-        return cipher.doFinal(all.copyOfRange(12, all.size))
-    }
-
-    private fun showPrivacyInfo() {
-        AlertDialog.Builder(this)
-            .setTitle("Storage & privacy")
-            .setMessage("Vault files are encrypted on this device using Android Keystore. There is no cloud upload. The app remains visible in Android Settings, and its storage usage may be visible. Clearing app data or uninstalling can permanently delete vault contents. The current demo PIN is 0000; change it before using this for private material.")
-            .setPositiveButton("OK", null)
-            .show()
-    }
+class MainActivity:Activity(){
+ private val bg=Color.rgb(13,12,24); private val card=Color.rgb(37,31,58); private val purple=Color.rgb(133,94,220); private val fg=Color.rgb(247,243,255); private val muted=Color.rgb(177,166,198)
+ private lateinit var root:LinearLayout; private lateinit var display:TextView
+ private var value=0.0; private var op=""; private var fresh=true; private var scientific=false; private var degrees=true; private val prefs by lazy{getSharedPreferences("vault_index",0)}; private val dir by lazy{File(filesDir,"vault").apply{mkdirs()}}; private var exportId=""
+ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.statusBarColor=bg;window.navigationBarColor=bg;calculator()}
+ private fun bgd(c:Int)=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c,Color.rgb(48,38,72))).apply{cornerRadius=25f;setStroke(1,Color.argb(65,255,255,255))}
+ private fun txt(s:String,size:Float,color:Int=fg,bold:Boolean=false)=TextView(this).apply{text=s;textSize=size;setTextColor(color);if(bold)typeface=Typeface.DEFAULT_BOLD}
+ private fun btn(s:String,c:Int=card,action:()->Unit)=TextView(this).apply{text=s;textSize=18f;gravity=Gravity.CENTER;setTextColor(fg);typeface=Typeface.DEFAULT_BOLD;background=bgd(c);isClickable=true;setPadding(3,4,3,4);setOnClickListener{action()}}
+ private fun base(title:String){root=LinearLayout(this).apply{orientation=1;setPadding(16,12,16,14);setBackgroundColor(bg)}
+  val bar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};bar.addView(txt(title,19f,fg,true),LinearLayout.LayoutParams(0,52,1f));bar.addView(btn("⋮"){AlertDialog.Builder(this@MainActivity).setItems(arrayOf("Open Private Vault","Storage & privacy")){_,i->if(i==0)pin()else privacy()}.show()},LinearLayout.LayoutParams(48,46));root.addView(bar)}
+ private fun row(keys:List<String>,action:(String)->Unit){val r=LinearLayout(this);keys.forEach{k->val hot=k in listOf("+","−","×","÷","=","sin","cos","tan","log","ln","√","x²","^","asin","acos","atan");r.addView(btn(k,if(hot)Color.rgb(85,59,137)else card){action(k)},LinearLayout.LayoutParams(0,55,1f).apply{setMargins(3,3,3,3)})};root.addView(r)}
+ private fun calculator(){base("CALCULATOR");val head=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};head.addView(txt("SCIENTIFIC",11f,muted,true),LinearLayout.LayoutParams(0,38,1f));head.addView(btn(if(scientific)"SCI ON" else "SCI OFF"){scientific=!scientific;calculator()},LinearLayout.LayoutParams(90,38));root.addView(head)
+  display=txt("0",40f,fg).apply{gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL;maxLines=2;setPadding(12,16,12,16);background=bgd(card)};root.addView(display,LinearLayout.LayoutParams(-1,0,1f).apply{setMargins(0,8,0,10)})
+  if(scientific){row(listOf(if(degrees)"DEG" else "RAD","sin","cos","tan")){if(it=="DEG"||it=="RAD"){degrees=!degrees;calculator()}else unary(it)};row(listOf("asin","acos","atan","log")){unary(it)};row(listOf("ln","√","x²","^")){unary(it)};row(listOf("π","e","(",")")){when(it){"π"->append(Math.PI.toString());"e"->append(Math.E.toString());else->append(it)}}}
+  row(listOf("AC","⌫","%","÷"),::key);row(listOf("7","8","9","×"),::key);row(listOf("4","5","6","−"),::key);row(listOf("1","2","3","+"),::key);row(listOf("±","0",".","="),::key);setContentView(root)}
+ private fun append(s:String){if(fresh){display.text="";fresh=false};display.text=display.text.toString()+s}
+ private fun result(x:Double){if(!x.isFinite()){Toast.makeText(this,"Invalid operation",0).show();return};display.text=if(x==x.toLong().toDouble())x.toLong().toString() else "%.9g".format(x);fresh=true}
+ private fun key(k:String){when(k){"AC"->{display.text="0";fresh=true;op=""};"⌫"->{display.text=display.text.toString().dropLast(1).ifBlank{"0"}};"±"->{result(-(display.text.toString().toDoubleOrNull()?:0.0))};"%"->{result((display.text.toString().toDoubleOrNull()?:0.0)/100)};"+","−","×","÷","^"->{value=display.text.toString().toDoubleOrNull()?:0.0;op=k;fresh=true};"="->{val b=display.text.toString().toDoubleOrNull()?:return;result(when(op){"+"->value+b;"−"->value-b;"×"->value*b;"÷"->if(b==0.0)Double.NaN else value/b;"^"->Math.pow(value,b);else->b});op=""};else->if(k!="."||!display.text.contains("."))append(k)}}
+ private fun unary(k:String){val x=display.text.toString().toDoubleOrNull()?:return;val a=if(degrees)Math.toRadians(x)else x;result(when(k){"sin"->kotlin.math.sin(a);"cos"->kotlin.math.cos(a);"tan"->kotlin.math.tan(a);"asin"->{val n=kotlin.math.asin(x);if(degrees)Math.toDegrees(n)else n};"acos"->{val n=kotlin.math.acos(x);if(degrees)Math.toDegrees(n)else n};"atan"->{val n=kotlin.math.atan(x);if(degrees)Math.toDegrees(n)else n};"log"->kotlin.math.log10(x);"ln"->kotlin.math.ln(x);"√"->kotlin.math.sqrt(x);"x²"->x*x;else->x})}
+ private fun pin(){val e=EditText(this).apply{hint="PIN";inputType=2};AlertDialog.Builder(this).setTitle("Private vault").setView(e).setPositiveButton("Unlock"){_,_->if(e.text.toString()=="0000")vault()else Toast.makeText(this,"Incorrect PIN",0).show()}.setNegativeButton("Cancel",null).show()}
+ private fun vault(){base("PRIVATE VAULT");root.addView(txt("Encrypted locally • Offline",12f,muted).apply{setPadding(0,0,0,10)})
+  val actions=LinearLayout(this);listOf("＋ Media","＋ File","＋ Note").forEachIndexed{i,s->actions.addView(btn(s){if(i==2)note()else pick(if(i==0)"image/*" else "*/*")},LinearLayout.LayoutParams(0,48,1f).apply{setMargins(2,2,2,2)})};root.addView(actions)
+  val scroll=ScrollView(this);val list=LinearLayout(this).apply{orientation=1};scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));val a=index()
+  if(a.length()==0)list.addView(txt("Your vault is empty.",15f,muted).apply{setPadding(8,28,8,8)})
+  for(i in 0 until a.length()){val o=a.getJSONObject(i);val id=o.getString("id");val name=o.optString("name","Vault item");val kind=o.optString("kind","file");val r=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;background=bgd(card);setPadding(8,5,8,5)};r.addView(txt(when(kind){"image"->"▧";"video"->"▷";"note"->"▤";else->"▣"},22f,purple,true),LinearLayout.LayoutParams(34,52));r.addView(txt(name,13f,fg,true),LinearLayout.LayoutParams(0,52,1f));r.addView(btn("OPEN",purple){openItem(id,name,kind,o.optString("mime",""))},LinearLayout.LayoutParams(62,42));r.setOnLongClickListener{menuItem(id,name,kind,o.optString("mime",""));true};list.addView(r,LinearLayout.LayoutParams(-1,62).apply{setMargins(0,4,0,4)})}
+  root.addView(btn("Back to calculator"){calculator()},LinearLayout.LayoutParams(-1,48));setContentView(root)}
+ private fun pick(type:String){startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);this.type=type},41)}
+ @Deprecated("Legacy picker callback") override fun onActivityResult(req:Int,res:Int,data:Intent?){super.onActivityResult(req,res,data);if(req==41&&res==-1)data?.data?.let{import(it)};if(req==42&&res==-1)data?.data?.let{uri->Thread{try{contentResolver.openOutputStream(uri)?.use{out->File(dir,"$exportId.bin").inputStream().use{enc->val iv=ByteArray(12);enc.read(iv);val c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,iv));CipherInputStream(enc,c).use{it.copyTo(out)}}};runOnUiThread{Toast.makeText(this,"Exported",0).show()}}catch(e:Exception){runOnUiThread{Toast.makeText(this,"Export failed",0).show()}}}.start()}}
+ private fun import(uri:Uri){Toast.makeText(this,"Importing…",0).show();Thread{try{val id=java.util.UUID.randomUUID().toString();val c=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key())};contentResolver.openInputStream(uri)!!.use{src->FileOutputStream(File(dir,"$id.bin")).use{out->out.write(c.iv);CipherOutputStream(out,c).use{src.copyTo(it)}}};val name=queryName(uri)?: "Imported";val mime=contentResolver.getType(uri)?:"application/octet-stream";val kind=if(mime.startsWith("image/"))"image" else if(mime.startsWith("video/"))"video" else "file";runOnUiThread{val a=index();a.put(JSONObject().put("id",id).put("name",name).put("kind",kind).put("mime",mime));save(a);vault();Toast.makeText(this,"Encrypted and saved",0).show()}}catch(e:Exception){runOnUiThread{Toast.makeText(this,"Import failed",1).show()}}}.start()}
+ private fun queryName(u:Uri):String?{contentResolver.query(u,null,null,null,null)?.use{c->val n=c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);if(c.moveToFirst()&&n>=0)return c.getString(n)};return null}
+ private fun openItem(id:String,name:String,kind:String,mime:String){if(kind=="note"){viewNote(id,name);return};val progress=ProgressBar(this);val d=AlertDialog.Builder(this).setTitle(name).setView(progress).setNegativeButton("Close",null).create();d.show();Thread{try{val temp=File(cacheDir,"view_$id");val src=File(dir,"$id.bin").inputStream();val iv=ByteArray(12);src.read(iv);val c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,iv));CipherInputStream(src,c).use{input->temp.outputStream().use{input.copyTo(it)}};runOnUiThread{if(isFinishing){temp.delete();return@runOnUiThread};val v:View=when(kind){"image"->ImageView(this).apply{val opts=BitmapFactory.Options().apply{inJustDecodeBounds=true};BitmapFactory.decodeFile(temp.path,opts);var s=1;while(opts.outWidth/s>1400||opts.outHeight/s>1400)s*=2;setImageBitmap(BitmapFactory.decodeFile(temp.path,BitmapFactory.Options().apply{inSampleSize=s}));adjustViewBounds=true;scaleType=ImageView.ScaleType.FIT_CENTER};"video"->VideoView(this).apply{setVideoPath(temp.path);setMediaController(MediaController(this@MainActivity));setOnPreparedListener{start()}};else->txt("Preview isn't available for this file type. Export it to open in another app.",15f)};d.setView(v);d.setButton(-3,"Export"){_,_->export(id,name,mime)};d.show();d.setOnDismissListener{if(v is VideoView)v.stopPlayback();temp.delete()}}}catch(e:Exception){runOnUiThread{d.dismiss();Toast.makeText(this,"Unable to preview",0).show()}}}.start()}
+ private fun menuItem(id:String,n:String,k:String,m:String){AlertDialog.Builder(this).setTitle(n).setItems(arrayOf("Open","Rename","Export","Delete")){_,w->when(w){0->openItem(id,n,k,m);1->rename(id,n);2->export(id,n,m);3->delete(id)}}.show()}
+ private fun export(id:String,n:String,m:String){exportId=id;startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type=if(m.isBlank())"*/*" else m;putExtra(Intent.EXTRA_TITLE,n)},42)}
+ private fun rename(id:String,n:String){val e=EditText(this).apply{setText(n)};AlertDialog.Builder(this).setTitle("Rename").setView(e).setPositiveButton("Save"){_,_->val a=index();for(i in 0 until a.length())if(a.getJSONObject(i).optString("id")==id)a.getJSONObject(i).put("name",e.text.toString());save(a);vault()}.setNegativeButton("Cancel",null).show()}
+ private fun note(){val e=EditText(this).apply{hint="Write a note";minLines=5;gravity=Gravity.TOP};AlertDialog.Builder(this).setTitle("New encrypted note").setView(e).setPositiveButton("Save"){_,_->if(e.text.isNotBlank()){val id=java.util.UUID.randomUUID().toString();encrypt(e.text.toString().toByteArray(),File(dir,"$id.bin"));val a=index();a.put(JSONObject().put("id",id).put("name","Note").put("kind","note").put("mime","text/plain"));save(a);vault()}}.setNegativeButton("Cancel",null).show()}
+ private fun viewNote(id:String,n:String){val e=EditText(this).apply{setText(String(decrypt(File(dir,"$id.bin")));minLines=5;gravity=Gravity.TOP};AlertDialog.Builder(this).setTitle(n).setView(e).setPositiveButton("Save"){_,_->encrypt(e.text.toString().toByteArray(),File(dir,"$id.bin"));Toast.makeText(this,"Saved",0).show()}.setNegativeButton("Close",null).show()}
+ private fun delete(id:String){AlertDialog.Builder(this).setMessage("Permanently delete this vault item?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->File(dir,"$id.bin").delete();val a=index();val b=JSONArray();for(i in 0 until a.length())if(a.getJSONObject(i).optString("id")!=id)b.put(a.getJSONObject(i));save(b);vault()}.show()}
+ private fun privacy(){AlertDialog.Builder(this).setTitle("Storage & privacy").setMessage("Items are encrypted locally using Android Keystore. Android can still show this app and its storage in Settings. Clearing app data or uninstalling may delete the vault. Demo PIN: 0000 — change it before using private material.").setPositiveButton("OK",null).show()}
+ private fun index()=try{JSONArray(prefs.getString("items","[]"))}catch(e:Exception){JSONArray()};private fun save(a:JSONArray){prefs.edit().putString("items",a.toString()).apply()}
+ private fun key():SecretKey{val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)};(ks.getKey("calculator_vault_aes",null) as? SecretKey)?.let{return it};val g=KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(android.security.keystore.KeyGenParameterSpec.Builder("calculator_vault_aes",android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());return g.generateKey()}
+ private fun encrypt(bytes:ByteArray,file:File){val c=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key())};FileOutputStream(file).use{it.write(c.iv);CipherOutputStream(it,c).use{out->out.write(bytes)}}}
+ private fun decrypt(file:File):ByteArray{val input=file.inputStream();val iv=ByteArray(12);input.read(iv);val c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,iv));return CipherInputStream(input,c).use{it.readBytes()}}
 }
