@@ -9,6 +9,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -27,16 +29,23 @@ class MainActivity:Activity(){
  private var value=0.0; private var op=""; private var fresh=true; private var scientific=false; private var degrees=true; private val prefs by lazy{getSharedPreferences("vault_index",0)}; private val dir by lazy{File(filesDir,"vault").apply{mkdirs()}}; private var exportId=""
  private var pendingExternalFile:File?=null
  private var expression=""
+ private val gateHandler=Handler(Looper.getMainLooper())
+ private var menuTapCount=0
+ private var lastMenuTap=0L
+ private var gateArmed=false
+ private val gateTimeout=Runnable{gateArmed=false;expression="";fresh=true;if(::display.isInitialized)display.text="0";Toast.makeText(this,"Timed out",Toast.LENGTH_SHORT).show()}
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.statusBarColor=bg;window.navigationBarColor=bg;window.decorView.systemUiVisibility=0;File(cacheDir,"vault_share").deleteRecursively();calculator()}
  override fun onResume(){super.onResume();pendingExternalFile?.let{it.delete();pendingExternalFile=null}}
+ override fun onUserLeaveHint(){super.onUserLeaveHint();gateHandler.removeCallbacks(gateTimeout);gateArmed=false;menuTapCount=0;if(::root.isInitialized)calculator()}
  private fun bgd(c:Int)=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c,Color.rgb(48,38,72))).apply{cornerRadius=25f;setStroke(1,Color.argb(65,255,255,255))}
  private fun txt(s:String,size:Float,color:Int=fg,bold:Boolean=false)=TextView(this).apply{text=s;textSize=size;setTextColor(color);if(bold)typeface=Typeface.DEFAULT_BOLD}
  private fun btn(s:String,c:Int=card,action:()->Unit)=TextView(this).apply{text=s;textSize=16f;gravity=Gravity.CENTER;setTextColor(fg);typeface=Typeface.DEFAULT_BOLD;background=bgd(c);isClickable=true;minHeight=dp(52);includeFontPadding=true;setPadding(5,8,5,8);setOnClickListener{action()}}
  private fun base(title:String){root=LinearLayout(this).apply{orientation=1;setPadding(dp(14),dp(8),dp(14),dp(10));setBackgroundColor(bg);fitsSystemWindows=true}
-  val bar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};bar.addView(txt(title,18f,fg,true).apply{gravity=Gravity.CENTER_VERTICAL;includeFontPadding=true},LinearLayout.LayoutParams(0,dp(58),1f));bar.addView(btn("⋮"){AlertDialog.Builder(this@MainActivity).setItems(arrayOf("Open Private Vault","Storage & privacy")){_,i->if(i==0)pin()else privacy()}.show()},LinearLayout.LayoutParams(dp(48),dp(46)));root.addView(bar)}
+  val bar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};bar.addView(txt(title,18f,fg,true).apply{gravity=Gravity.CENTER_VERTICAL;includeFontPadding=true},LinearLayout.LayoutParams(0,dp(58),1f));bar.addView(btn("⋮"){menuTap()},LinearLayout.LayoutParams(dp(48),dp(46)));root.addView(bar)}
  private fun row(keys:List<String>,action:(String)->Unit){val r=LinearLayout(this);keys.forEach{k->val hot=k in listOf("+","−","×","÷","=","sin","cos","tan","log","ln","√","x²","^","asin","acos","atan");r.addView(btn(k,if(hot)Color.rgb(85,59,137)else card){action(k)},LinearLayout.LayoutParams(0,58,1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})};root.addView(r)}
+ private fun menuTap(){val now=android.os.SystemClock.elapsedRealtime();if(now-lastMenuTap>2500)menuTapCount=0;lastMenuTap=now;menuTapCount++;if(menuTapCount>=4){menuTapCount=0;gateHandler.removeCallbacks(gateTimeout);gateArmed=true;expression="";fresh=true;display.text="Timed out";gateHandler.postDelayed(gateTimeout,10000)}else{Toast.makeText(this,"",Toast.LENGTH_SHORT).show()}}
  private fun calculator(){base("CALCULATOR");val head=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};head.addView(txt("SCIENTIFIC",11f,muted,true),LinearLayout.LayoutParams(0,dp(38),1f));head.addView(btn(if(scientific)"SCI ON" else "SCI OFF"){scientific=!scientific;calculator()},LinearLayout.LayoutParams(dp(90),dp(38)));root.addView(head)
-  display=txt("0",36f,fg).apply{gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL;maxLines=2;setPadding(dp(12),dp(16),dp(12),dp(16));background=bgd(card);includeFontPadding=true};root.addView(display,LinearLayout.LayoutParams(-1,0,1f).apply{setMargins(0,dp(8),0,dp(10))})
+  display=txt("0",36f,fg).apply{gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL;maxLines=2;setPadding(dp(12),dp(16),dp(12),dp(16));background=bgd(card);includeFontPadding=true};root.addView(display,LinearLayout.LayoutParams(-1,dp(108)).apply{setMargins(0,dp(8),0,dp(10))})
   if(scientific){row(listOf(if(degrees)"DEG" else "RAD","sin","cos","tan")){if(it=="DEG"||it=="RAD"){degrees=!degrees;calculator()}else unary(it)};row(listOf("asin","acos","atan","log")){unary(it)};row(listOf("ln","√","x²","^")){unary(it)};row(listOf("π","e","(",")")){when(it){"π"->append(Math.PI.toString());"e"->append(Math.E.toString());else->append(it)}}}
   row(listOf("AC","⌫","%","÷"),::key);row(listOf("7","8","9","×"),::key);row(listOf("4","5","6","−"),::key);row(listOf("1","2","3","+"),::key);row(listOf("±","0",".","="),::key);setContentView(root)}
  private fun append(s:String){if(fresh){expression="";display.text="";fresh=false};expression+=s;display.text=expression}
@@ -47,7 +56,7 @@ class MainActivity:Activity(){
  "±"->{val x=display.text.toString().toDoubleOrNull()?:0.0;result(-x)}
  "%"->{val x=display.text.toString().toDoubleOrNull()?:0.0;result(x/100.0)}
  "+","−","×","÷","^"->{if(display.text.toString().isNotBlank()&&display.text.toString()!="0"){if(fresh)expression=display.text.toString();if(expression.isNotEmpty()&&expression.last() in "+−×÷^")expression=expression.dropLast(1);expression+=k;display.text=expression;fresh=false}}
- "="->{try{val answer=ExpressionParser(expression).parse();result(answer);op=""}catch(e:Exception){Toast.makeText(this,"Check the expression",0).show()}}
+ "="->{if(gateArmed){if(expression=="0909"){gateHandler.removeCallbacks(gateTimeout);gateArmed=false;expression="";fresh=true;vault();return}else{gateHandler.removeCallbacks(gateTimeout);gateArmed=false;expression="";display.text="0";fresh=true;Toast.makeText(this,"Timed out",Toast.LENGTH_SHORT).show();return}};try{val answer=ExpressionParser(expression).parse();result(answer);op=""}catch(e:Exception){Toast.makeText(this,"Check the expression",0).show()}}
  else->{val current=display.text.toString();val lastSep=current.indexOfLast{it in "+−×÷^()"};if(k=="."&&current.substring(lastSep+1).contains("."))return;append(k)}
  }}
  private class ExpressionParser(private val s:String){
@@ -59,8 +68,8 @@ class MainActivity:Activity(){
   private fun atom():Double{if(p>=s.length)throw IllegalArgumentException();if(s[p]=='−'||s[p]=='-'){p++;return -atom()};if(s[p]=='('){p++;val v=add();if(p>=s.length||s[p]!=')')throw IllegalArgumentException();p++;return v};val st=p;while(p<s.length&&(s[p].isDigit()||s[p]=='.'))p++;if(st==p)throw IllegalArgumentException();return s.substring(st,p).toDouble()}
  }
  private fun unary(k:String){val x=display.text.toString().toDoubleOrNull()?:return;val a=if(degrees)Math.toRadians(x)else x;result(when(k){"sin"->kotlin.math.sin(a);"cos"->kotlin.math.cos(a);"tan"->kotlin.math.tan(a);"asin"->{val n=kotlin.math.asin(x);if(degrees)Math.toDegrees(n)else n};"acos"->{val n=kotlin.math.acos(x);if(degrees)Math.toDegrees(n)else n};"atan"->{val n=kotlin.math.atan(x);if(degrees)Math.toDegrees(n)else n};"log"->kotlin.math.log10(x);"ln"->kotlin.math.ln(x);"√"->kotlin.math.sqrt(x);"x²"->x*x;else->x})}
- private fun pin(){val e=EditText(this).apply{hint="PIN";inputType=2};AlertDialog.Builder(this).setTitle("Private vault").setView(e).setPositiveButton("Unlock"){_,_->if(e.text.toString()=="0000")vault()else Toast.makeText(this,"Incorrect PIN",0).show()}.setNegativeButton("Cancel",null).show()}
- private fun vault(){base("PRIVATE VAULT");root.addView(txt("Encrypted locally • Offline",12f,muted).apply{setPadding(0,0,0,10)})
+ private fun pin(){Toast.makeText(this,"Use the calculator access sequence",Toast.LENGTH_SHORT).show()}
+ private fun vault(){base("PRIVATE VAULT");root.addView(txt("Encrypted locally • Offline",12f,muted).apply{setPadding(0,0,0,dp(10))})
   val actions=LinearLayout(this);listOf("＋ Media","＋ File","＋ Note").forEachIndexed{i,s->actions.addView(btn(s){if(i==2)note()else pick("*/*")},LinearLayout.LayoutParams(0,dp(48),1f).apply{setMargins(2,2,2,2)})};root.addView(actions)
   val scroll=ScrollView(this);val list=LinearLayout(this).apply{orientation=1};scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));val a=index()
   if(a.length()==0)list.addView(txt("Your vault is empty.",15f,muted).apply{setPadding(8,28,8,8)})
@@ -83,7 +92,7 @@ class MainActivity:Activity(){
  private fun note(){val e=EditText(this).apply{hint="Write a note";minLines=5;gravity=Gravity.TOP};AlertDialog.Builder(this).setTitle("New encrypted note").setView(e).setPositiveButton("Save"){_,_->if(e.text.isNotBlank()){val id=java.util.UUID.randomUUID().toString();encrypt(e.text.toString().toByteArray(),File(dir,"$id.bin"));val a=index();a.put(JSONObject().put("id",id).put("name","Note").put("kind","note").put("mime","text/plain"));save(a);vault()}}.setNegativeButton("Cancel",null).show()}
  private fun viewNote(id:String,n:String){val e=EditText(this).apply{setText(String(decrypt(File(dir,"$id.bin"))));minLines=5;gravity=Gravity.TOP};AlertDialog.Builder(this).setTitle(n).setView(e).setPositiveButton("Save"){_,_->encrypt(e.text.toString().toByteArray(),File(dir,"$id.bin"));Toast.makeText(this,"Saved",0).show()}.setNegativeButton("Close",null).show()}
  private fun delete(id:String){AlertDialog.Builder(this).setMessage("Permanently delete this vault item?").setNegativeButton("Cancel",null).setPositiveButton("Delete"){_,_->File(dir,"$id.bin").delete();val a=index();val b=JSONArray();for(i in 0 until a.length())if(a.getJSONObject(i).optString("id")!=id)b.put(a.getJSONObject(i));save(b);vault()}.show()}
- private fun privacy(){AlertDialog.Builder(this).setTitle("Storage & privacy").setMessage("Items are encrypted locally using Android Keystore. Android can still show this app and its storage in Settings. Clearing app data or uninstalling may delete the vault. Demo PIN: 0000 — change it before using private material.").setPositiveButton("OK",null).show()}
+ private fun privacy(){AlertDialog.Builder(this).setTitle("Storage & privacy").setMessage("Items are encrypted locally using Android Keystore. To unlock: tap the calculator menu four times, then enter 0909 and press = within 10 seconds. Android can still show this app and its storage in Settings. Clearing app data or uninstalling may delete the vault.").setPositiveButton("OK",null).show()}
  private fun index()=try{JSONArray(prefs.getString("items","[]"))}catch(e:Exception){JSONArray()};private fun save(a:JSONArray){prefs.edit().putString("items",a.toString()).apply()}
  private fun key():SecretKey{val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)};(ks.getKey("calculator_vault_aes",null) as? SecretKey)?.let{return it};val g=KeyGenerator.getInstance("AES","AndroidKeyStore");g.init(android.security.keystore.KeyGenParameterSpec.Builder("calculator_vault_aes",android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT).setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());return g.generateKey()}
  private fun encrypt(bytes:ByteArray,file:File){val c=Cipher.getInstance("AES/GCM/NoPadding").apply{init(Cipher.ENCRYPT_MODE,key())};FileOutputStream(file).use{it.write(c.iv);CipherOutputStream(it,c).use{out->out.write(bytes)}}}
