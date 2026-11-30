@@ -45,7 +45,7 @@ class MainActivity:Activity(){
  private fun row(keys:List<String>,action:(String)->Unit){val r=LinearLayout(this);keys.forEach{k->val hot=k in listOf("+","−","×","÷","=","sin","cos","tan","log","ln","√","x²","^","asin","acos","atan");r.addView(btn(k,if(hot)Color.rgb(85,59,137)else card){action(k)},LinearLayout.LayoutParams(0,58,1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})};root.addView(r)}
  private fun menuTap(){val now=android.os.SystemClock.elapsedRealtime();if(now-lastMenuTap>2500)menuTapCount=0;lastMenuTap=now;menuTapCount++;if(menuTapCount>=4){menuTapCount=0;gateHandler.removeCallbacks(gateTimeout);gateArmed=true;expression="";fresh=true;display.text="Timed out";gateHandler.postDelayed(gateTimeout,10000)}else{Toast.makeText(this,"",Toast.LENGTH_SHORT).show()}}
  private fun calculator(){
-  base("")
+  root=LinearLayout(this).apply{orientation=1;setPadding(dp(14),dp(8),dp(14),dp(10));setBackgroundColor(bg);fitsSystemWindows=true}
   val toolbar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(2),0,dp(2),0)}
   toolbar.addView(txt("▦",22f,fg,true).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(dp(42),dp(48)))
   toolbar.addView(btn("↶",Color.rgb(48,48,53)){},LinearLayout.LayoutParams(dp(42),dp(44)))
@@ -86,7 +86,7 @@ class MainActivity:Activity(){
     ks.forEach{k->rr.addView(btn(k,Color.rgb(62,62,68)){if(k=="DEG"||k=="RAD"){degrees=!degrees;calculator()}else if(k=="π")append(Math.PI.toString())else if(k=="e")append(Math.E.toString())else if(k=="("||k==")")append(k)else unary(k)},LinearLayout.LayoutParams(0,dp(42),1f).apply{setMargins(dp(2),dp(2),dp(2),dp(2))})}
     sci.addView(rr)
    }
-   root.addView(sci,0)
+   root.addView(sci,1)
   }
   setContentView(root)
  }
