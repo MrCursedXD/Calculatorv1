@@ -23,7 +23,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.CipherInputStream
 
 class MainActivity:Activity(){
- private val bg=Color.rgb(13,12,24); private val card=Color.rgb(37,31,58); private val purple=Color.rgb(133,94,220); private val fg=Color.rgb(247,243,255); private val muted=Color.rgb(177,166,198)
+ private val bg=Color.rgb(18,18,20); private val card=Color.rgb(42,42,46); private val purple=Color.rgb(145,61,177); private val fg=Color.rgb(250,250,252); private val muted=Color.rgb(175,175,182)
  private fun dp(v:Int)= (v*resources.displayMetrics.density+0.5f).toInt()
  private lateinit var root:LinearLayout; private lateinit var display:TextView
  private var value=0.0; private var op=""; private var fresh=true; private var scientific=false; private var degrees=true; private val prefs by lazy{getSharedPreferences("vault_index",0)}; private val dir by lazy{File(filesDir,"vault").apply{mkdirs()}}; private var exportId=""
@@ -37,17 +37,59 @@ class MainActivity:Activity(){
  override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);window.statusBarColor=bg;window.navigationBarColor=bg;window.decorView.systemUiVisibility=0;File(cacheDir,"vault_share").deleteRecursively();calculator()}
  override fun onResume(){super.onResume();pendingExternalFile?.let{it.delete();pendingExternalFile=null}}
  override fun onUserLeaveHint(){super.onUserLeaveHint();gateHandler.removeCallbacks(gateTimeout);gateArmed=false;menuTapCount=0;if(::root.isInitialized)calculator()}
- private fun bgd(c:Int)=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(c,Color.rgb(48,38,72))).apply{cornerRadius=25f;setStroke(1,Color.argb(65,255,255,255))}
+ private fun bgd(c:Int)=GradientDrawable().apply{setColor(c);cornerRadius=dp(9).toFloat();setStroke(dp(1),Color.argb(28,255,255,255))}
  private fun txt(s:String,size:Float,color:Int=fg,bold:Boolean=false)=TextView(this).apply{text=s;textSize=size;setTextColor(color);if(bold)typeface=Typeface.DEFAULT_BOLD}
- private fun btn(s:String,c:Int=card,action:()->Unit)=TextView(this).apply{text=s;textSize=16f;gravity=Gravity.CENTER;setTextColor(fg);typeface=Typeface.DEFAULT_BOLD;background=bgd(c);isClickable=true;minHeight=dp(52);includeFontPadding=true;setPadding(5,8,5,8);setOnClickListener{action()}}
+ private fun btn(s:String,c:Int=card,action:()->Unit)=TextView(this).apply{text=s;textSize=16f;gravity=Gravity.CENTER;setTextColor(fg);typeface=Typeface.DEFAULT_BOLD;background=bgd(c);isClickable=true;minHeight=dp(48);includeFontPadding=true;setPadding(dp(4),dp(5),dp(4),dp(5));setOnClickListener{action()}}
  private fun base(title:String){root=LinearLayout(this).apply{orientation=1;setPadding(dp(14),dp(8),dp(14),dp(10));setBackgroundColor(bg);fitsSystemWindows=true}
   val bar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};bar.addView(txt(title,18f,fg,true).apply{gravity=Gravity.CENTER_VERTICAL;includeFontPadding=true},LinearLayout.LayoutParams(0,dp(58),1f));bar.addView(btn("⋮"){menuTap()},LinearLayout.LayoutParams(dp(48),dp(46)));root.addView(bar)}
  private fun row(keys:List<String>,action:(String)->Unit){val r=LinearLayout(this);keys.forEach{k->val hot=k in listOf("+","−","×","÷","=","sin","cos","tan","log","ln","√","x²","^","asin","acos","atan");r.addView(btn(k,if(hot)Color.rgb(85,59,137)else card){action(k)},LinearLayout.LayoutParams(0,58,1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})};root.addView(r)}
  private fun menuTap(){val now=android.os.SystemClock.elapsedRealtime();if(now-lastMenuTap>2500)menuTapCount=0;lastMenuTap=now;menuTapCount++;if(menuTapCount>=4){menuTapCount=0;gateHandler.removeCallbacks(gateTimeout);gateArmed=true;expression="";fresh=true;display.text="Timed out";gateHandler.postDelayed(gateTimeout,10000)}else{Toast.makeText(this,"",Toast.LENGTH_SHORT).show()}}
- private fun calculator(){base("CALCULATOR");val head=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL};head.addView(txt("SCIENTIFIC",11f,muted,true),LinearLayout.LayoutParams(0,dp(38),1f));head.addView(btn(if(scientific)"SCI ON" else "SCI OFF"){scientific=!scientific;calculator()},LinearLayout.LayoutParams(dp(90),dp(38)));root.addView(head)
-  display=txt("0",36f,fg).apply{gravity=Gravity.RIGHT or Gravity.CENTER_VERTICAL;maxLines=2;setPadding(dp(12),dp(16),dp(12),dp(16));background=bgd(card);includeFontPadding=true};root.addView(display,LinearLayout.LayoutParams(-1,dp(108)).apply{setMargins(0,dp(8),0,dp(10))})
-  if(scientific){row(listOf(if(degrees)"DEG" else "RAD","sin","cos","tan")){if(it=="DEG"||it=="RAD"){degrees=!degrees;calculator()}else unary(it)};row(listOf("asin","acos","atan","log")){unary(it)};row(listOf("ln","√","x²","^")){unary(it)};row(listOf("π","e","(",")")){when(it){"π"->append(Math.PI.toString());"e"->append(Math.E.toString());else->append(it)}}}
-  row(listOf("AC","⌫","%","÷"),::key);row(listOf("7","8","9","×"),::key);row(listOf("4","5","6","−"),::key);row(listOf("1","2","3","+"),::key);row(listOf("±","0",".","="),::key);setContentView(root)}
+ private fun calculator(){
+  base("")
+  val toolbar=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(2),0,dp(2),0)}
+  toolbar.addView(txt("▦",22f,fg,true).apply{gravity=Gravity.CENTER},LinearLayout.LayoutParams(dp(42),dp(48)))
+  toolbar.addView(btn("↶",Color.rgb(48,48,53)){},LinearLayout.LayoutParams(dp(42),dp(44)))
+  toolbar.addView(btn("↷",Color.rgb(48,48,53)){},LinearLayout.LayoutParams(dp(42),dp(44)))
+  toolbar.addView(btn(if(scientific)"Scientific⌄" else "Basic⌄",Color.rgb(48,48,53)){scientific=!scientific;calculator()},LinearLayout.LayoutParams(0,dp(44),1f))
+  toolbar.addView(btn("☰",Color.rgb(48,48,53)){menuTap()},LinearLayout.LayoutParams(dp(48),dp(44)))
+  root.addView(toolbar)
+  val screen=LinearLayout(this).apply{orientation=1;setPadding(dp(12),dp(10),dp(12),dp(10));background=bgd(Color.rgb(42,42,46))}
+  screen.addView(txt(if(scientific)"SCIENTIFIC MODE" else "BASIC MODE",10f,muted,true))
+  display=txt("0",36f,fg).apply{gravity=Gravity.RIGHT or Gravity.BOTTOM;maxLines=3;setPadding(dp(4),dp(8),dp(4),dp(12));includeFontPadding=true}
+  screen.addView(display,LinearLayout.LayoutParams(-1,0,1f))
+  root.addView(screen,LinearLayout.LayoutParams(-1,0,1f).apply{setMargins(dp(2),dp(6),dp(2),dp(8))})
+  val pad=GridLayout(this).apply{columnCount=4;rowCount=5;useDefaultMargins=false}
+  val keys=arrayOf(
+   arrayOf("AC","⌫","%","÷"),
+   arrayOf("7","8","9","×"),
+   arrayOf("4","5","6","−"),
+   arrayOf("1","2","3","+"),
+   arrayOf("0",".","±","")
+  )
+  for(r in 0..4)for(col in 0..3){
+   if(r==4&&col==3)continue
+   val k=keys[r][col]
+   val action=when(k){"AC","⌫","%","÷","×","−","+","±"->k;else->k}
+   val color=if(k in listOf("÷","×","−","+"))Color.rgb(62,62,68) else Color.rgb(48,48,53)
+   val b=btn(k,color){key(action)}
+   val lp=GridLayout.LayoutParams(GridLayout.spec(r,1f),GridLayout.spec(col,1f)).apply{width=0;height=dp(52);setMargins(dp(3),dp(3),dp(3),dp(3))}
+   pad.addView(b,lp)
+  }
+  val eq=btn("=",Color.rgb(145,61,177)){key("=")}
+  val eqLp=GridLayout.LayoutParams(GridLayout.spec(3,2),GridLayout.spec(3,1f)).apply{width=0;height=dp(110);setMargins(dp(3),dp(3),dp(3),dp(3))}
+  pad.addView(eq,eqLp)
+  root.addView(pad,LinearLayout.LayoutParams(-1,dp(286)))
+  if(scientific){
+   val sci=LinearLayout(this).apply{orientation=1}
+   listOf(listOf(if(degrees)"DEG" else "RAD","sin","cos","tan"),listOf("asin","acos","atan","log"),listOf("ln","√","x²","^"),listOf("π","e","(",")")).forEach{ks->
+    val rr=LinearLayout(this)
+    ks.forEach{k->rr.addView(btn(k,Color.rgb(62,62,68)){if(k=="DEG"||k=="RAD"){degrees=!degrees;calculator()}else if(k=="π")append(Math.PI.toString())else if(k=="e")append(Math.E.toString())else if(k=="("||k==")")append(k)else unary(k)},LinearLayout.LayoutParams(0,dp(42),1f).apply{setMargins(dp(2),dp(2),dp(2),dp(2))})}
+    sci.addView(rr)
+   }
+   root.addView(sci,0)
+  }
+  setContentView(root)
+ }
  private fun append(s:String){if(fresh){expression="";display.text="";fresh=false};expression+=s;display.text=expression}
  private fun result(x:Double){if(!x.isFinite()){Toast.makeText(this,"Invalid operation",0).show();return};val out=if(x==x.toLong().toDouble())x.toLong().toString() else "%.9g".format(x);display.text=out;expression=out;fresh=true}
  private fun key(k:String){when(k){
