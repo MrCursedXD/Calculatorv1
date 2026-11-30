@@ -48,7 +48,7 @@ class MainActivity:Activity(){
  "%"->{val x=display.text.toString().toDoubleOrNull()?:0.0;result(x/100.0)}
  "+","−","×","÷","^"->{if(display.text.toString().isNotBlank()&&display.text.toString()!="0"){if(fresh)expression=display.text.toString();if(expression.isNotEmpty()&&expression.last() in "+−×÷^")expression=expression.dropLast(1);expression+=k;display.text=expression;fresh=false}}
  "="->{try{val answer=ExpressionParser(expression).parse();result(answer);op=""}catch(e:Exception){Toast.makeText(this,"Check the expression",0).show()}}
- else->{if(k=="."&&display.text.toString().substringAfterLast(Regex("[+−×÷^()]")).contains("."))return;append(k)}
+ else->{val current=display.text.toString();val lastSep=current.indexOfLast{it in "+−×÷^()"};if(k=="."&&current.substring(lastSep+1).contains("."))return;append(k)}
  }}
  private class ExpressionParser(private val s:String){
   private var p=0
