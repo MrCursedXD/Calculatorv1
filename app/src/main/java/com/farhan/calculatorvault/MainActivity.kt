@@ -13,8 +13,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -37,10 +35,6 @@ class MainActivity : Activity() {
     private var freshInput = true
     private val prefs by lazy { getSharedPreferences("vault_index", MODE_PRIVATE) }
     private val vaultDir by lazy { File(filesDir, "vault").apply { mkdirs() } }
-
-    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) importFile(uri)
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -205,7 +199,13 @@ class MainActivity : Activity() {
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val addFile = Button(this).apply {
             text = "Import file"
-            setOnClickListener { filePicker.launch(arrayOf("*/*")) }
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                startActivityForResult(intent, 41)
+            }
         }
         val addNote = Button(this).apply {
             text = "New note"
@@ -267,6 +267,12 @@ class MainActivity : Activity() {
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    @Deprecated("Use Activity Result APIs in a future update")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 41 && resultCode == RESULT_OK) data?.data?.let { importFile(it) }
     }
 
     private fun importFile(uri: Uri) {
